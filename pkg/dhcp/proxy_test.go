@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 
-	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/dhcp"
+	"github.com/siderolabs/omni-infra-provider-bare-metal/pkg/dhcp"
 )
 
 func TestIsBootDHCP(t *testing.T) {
@@ -92,6 +92,7 @@ func TestOfferDHCP(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, dhcpv4.MessageTypeOffer, resp.MessageType())
+		assert.Equal(t, apiAddr, resp.ServerIdentifier().String())
 		assert.Equal(t, "snp.efi", resp.BootFileNameOption())
 		assert.Equal(t, "snp.efi", resp.BootFileName)
 		assert.NotNil(t, resp.GetOneOption(dhcpv4.OptionClassIdentifier))
@@ -105,6 +106,7 @@ func TestOfferDHCP(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, dhcpv4.MessageTypeAck, resp.MessageType())
+		assert.Equal(t, apiAddr, resp.ServerIdentifier().String())
 		assert.Equal(t, "snp.efi", resp.BootFileNameOption())
 		assert.Equal(t, "snp.efi", resp.BootFileName)
 		assert.NotNil(t, resp.GetOneOption(dhcpv4.OptionClassIdentifier))

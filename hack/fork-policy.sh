@@ -15,6 +15,8 @@ set -euo pipefail
 # read. The hand-written docker-image.yaml and pull-request.yaml are deliberately not in this list.
 PATHS=(
   .github/workflows/ci.yaml
+  .github/workflows/conform.yaml
+  .github/workflows/project-auto-add.yaml
   .github/workflows/e2e-cron.yaml
   .github/workflows/lock.yml
   .github/workflows/slack-notify.yaml

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/tftp"
+	"github.com/siderolabs/omni-infra-provider-bare-metal/pkg/tftp"
 )
 
 func TestStripBoardDirectory(t *testing.T) {
