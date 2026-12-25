@@ -51,11 +51,12 @@ The power-management RPCs let the agent bootstrap out-of-band BMC access from in
 The iPXE handler (`internal/provider/ipxe/handler.go`, `bootIntoAgentMode`) chooses between two paths based on `--use-local-boot-assets`.
 
 The image factory path is the production default.
-The provider asks Omni for the boot asset (`internal/provider/imagefactory/client.go`, `SchematicIPXEURL` with `agentMode=true`), forcing `talosVersion = AgentModeTalosVersion` and a fixed extension set of firmware extensions plus `siderolabs/metal-agent` with no version.
+The provider asks Omni for the boot asset (`internal/provider/installationmedia/client.go`, `SchematicIPXEURL` with `agentMode=true`), forcing the agent-mode Talos version and a fixed extension set of firmware extensions plus `siderolabs/metal-agent` with no version.
 Omni ensures the schematic on whichever factory it is configured with and hands back a self-contained iPXE URL, so the factory address and any credentials it needs come from Omni rather than from provider flags.
 The factory resolves `siderolabs/metal-agent` against its per-Talos-version official-extensions catalog and errors if the extension is not published for that Talos version.
-So the agent version served this way is whatever the extensions catalog pins for `AgentModeTalosVersion`, and advancing it means getting `AgentModeTalosVersion` onto a Talos version whose catalog pins the desired agent version, by waiting for such a catalog or bumping the setting to one.
-This is independent of the `talos-metal-agent` version in `go.mod`, which only supplies the agent's Go API and proto to the provider.
+The agent-mode Talos version is `--agent-mode-talos-version` when set, otherwise the `TalosVersion` Omni labels with `omni.sidero.dev/default-version` (its own default), falling back to the Omni client library's `DefaultTalosVersion` for an Omni that labels none.
+The resolved version is reused for 15 minutes, so a new Omni default reaches agent mode without a provider release.
+So the agent version served this way is whatever the extensions catalog pins for that Talos version, and advancing it means getting the agent-mode Talos version onto one whose catalog pins the desired agent version, by waiting for Omni's default to reach it or by setting the flag.
 
 The factory's official-extensions catalog is architecture-independent, since the factory fetches the extension manifest with a hardcoded amd64 platform, so the same extension list resolves for every target architecture.
 The architecture-specific step is pulling each extension image for the requested platform, which fails loudly rather than silently skipping when an extension has no variant for that architecture.
@@ -116,13 +117,25 @@ The exact predicates live in `internal/provider/machine`, so treat this as the i
 
 - Provider to Omni: COSI runtime over gRPC, authed via `OMNI_SERVICE_ACCOUNT_KEY`, watching and writing `infra.*` resources.
 - Provider to agent: reverse gRPC tunnel on the API port, affinity-routed by machine UUID (`internal/provider/agent`).
-- Provider to machines: DHCP proxy (`internal/provider/dhcp`), TFTP (`internal/provider/tftp`), and the HTTP iPXE handler (`internal/provider/ipxe`).
-- Provider to Image Factory: none directly, since `internal/provider/imagefactory` goes through the Omni client to ensure the boot asset and get the iPXE URL back.
+- Provider to machines: DHCP proxy (`pkg/dhcp`), TFTP (`pkg/tftp`), iPXE binary patching and script and file serving (`pkg/ipxe`), the Talos machine config server (`pkg/config`), and the boot decisions behind the iPXE boot script (`internal/provider/ipxe`).
+- Provider to Image Factory: none directly, since `internal/provider/installationmedia` goes through the Omni client to ensure the boot asset and get the iPXE URL back.
 - Provider to BMC: IPMI, Redfish, or API backends behind one `Client` interface (`internal/provider/bmc`), with `bmc/pxe` holding the BIOS/UEFI PXE-boot abstraction.
-  The backend is chosen per machine: the API backend if the machine has an API power management config, otherwise Redfish when enabled and probed as available (cached per address), otherwise IPMI.
+  The backend is chosen per machine: the API backend if the machine has an API power management config, otherwise Redfish when enabled and probed as available (cached per machine and address), otherwise IPMI.
+  A Redfish service can expose several systems (for example an emulator fronting several machines), so the Redfish client operates on the one whose UUID matches the machine ID (the SMBIOS UUID Talos reports), and fails when none matches.
 
 The COSI controllers live in `internal/provider/controllers` and their internal resources in `internal/provider/resources`.
 The main ones are `MachineStatusController` (polls BMC power state), `BMCConfigurationController` (provisions IPMI creds via the agent), `PowerOperationController` (issues BMC power commands), `RebootStatusController` (reboots and one-time PXE), `WipeStatusController` (drives `WipeDisks`), and `InfraMachineStatusController` (syncs state up to Omni).
+
+## Public PXE packages
+
+`pkg/dhcp`, `pkg/tftp`, `pkg/ipxe` and `pkg/config` are a library shared with booter, which imports them, so a fix to the PXE stack lands here once and booter picks it up with a dependency bump.
+They hold the DHCP proxy, the TFTP server, the iPXE binary patching, the HTTP handlers for the iPXE scripts and the patched files, and the Talos machine config server with its `talos.config` kernel argument, together with the file names and URL paths the DHCP replies, the init script and the kernel argument point at.
+Each consumer only supplies the boot decision behind the iPXE boot script and the machine config to serve.
+Keep them free of Omni, COSI and provider concepts: boot decisions, gRPC, TLS and local boot assets stay in `internal/`.
+Export only what a consumer uses in production code, and reach anything else from tests through `export_test.go`.
+
+The iPXE binaries are not part of the library: `pkg/ipxe.PatchBinaries` takes them as an `fs.FS`, and each consumer embeds its own copy from the iPXE image it pins in its `.kres.yaml` (here `internal/provider/ipxe.Binaries`).
+The library cannot embed them itself, because they are git-ignored, so the module that other projects download does not contain them.
 
 ## Omni integration and state
 
@@ -146,7 +159,7 @@ The most relevant for this repo's work:
 
 - `--use-local-boot-assets` serves local boot assets instead of the factory.
 - `--boot-assets-path` sets the directory the local boot assets are read from, defaulting to the `/assets` baked into the provider image.
-- `--agent-mode-talos-version` sets the Talos version used for factory agent-mode schematics, and it has no effect under `--use-local-boot-assets`.
+- `--agent-mode-talos-version` overrides the Talos version used for factory agent-mode schematics, which otherwise follows Omni's default, and it has no effect under `--use-local-boot-assets`.
 - `--secure-boot-enabled` serves a UKI, requires UEFI PXE mode, and rules out local boot assets.
 - `--boot-from-disk-method` picks how an installed machine boots from disk (`ipxe-exit`, `http-404`, or `ipxe-sanboot`), for firmware that handles the iPXE exit path differently.
 - `--allow-machines-without-bmc` accepts machines that have no BMC at all, see the section below.
@@ -339,8 +352,6 @@ The iPXE image is pinned in the `common.SourceAssets` document of `.kres.yaml`, 
 Those files are git-ignored; the docker build injects them from the image, and `make fetch-source-assets` fetches them for native builds.
 After repinning the iPXE image, run `make rekres` and then `make fetch-source-assets` to refresh a local tree.
 
-`AgentModeTalosVersion` (`internal/provider/options.go`) should track a Talos version whose extensions catalog publishes the desired metal-agent version.
-
 ## Dependency bumps
 
 Bump direct deps only: `go list -m -f '{{if and (not .Main) (not .Indirect)}}{{.Path}}@upgrade{{end}}' all | xargs go get`, then `go mod tidy`.
@@ -348,7 +359,7 @@ Never use `-u` or `all`, since those drag indirect deps past what direct deps re
 
 Bumping `talos/pkg/machinery` (Talos's public API) is almost always safe, including to an alpha, because it is backwards compatible.
 When the latest `image-factory` or `omni/client` require a Talos prerelease, pin the prerelease first (`go get github.com/siderolabs/talos@<prerelease> github.com/siderolabs/talos/pkg/machinery@<prerelease>`), then run the direct-deps bump so it resolves cleanly.
-A Talos or `omni/client` jump can break a few call sites, so expect to fix them (for example the `omni/client` boot asset API that `internal/provider/imagefactory` calls, or renamed Talos `provision` options), and verify with `go build ./...` first (on a fresh clone, `make fetch-source-assets` before building).
+A Talos or `omni/client` jump can break a few call sites, so expect to fix them (for example the `omni/client` boot asset API that `internal/provider/installationmedia` calls, or renamed Talos `provision` options), and verify with `go build ./...` first (on a fresh clone, `make fetch-source-assets` before building).
 
 Gates, in order, using the make targets, which are authoritative: `make lint-fmt`, `make lint` (includes govulncheck and markdownlint), `make generate`, and `make unit-tests`.
 
@@ -372,6 +383,7 @@ Reference issues inline as sentences, for example `Closes siderolabs/omni-infra-
 
 - `siderolabs/booter` is a minimal spin-off carved out of this provider.
   It keeps only the DHCP proxy and the PXE boot serving, with no Omni dependency and no BMC management, to easily PXE-boot Talos machines in any subnet.
+  It imports the public PXE packages of this repo for that.
 - `siderolabs/omni-infra-provider-proxmox` is a good reference for a dynamic provider built on the SDK.
 - Sidero Metal (`siderolabs/sidero`) is the predecessor, kept in maintenance mode.
 

@@ -5,16 +5,14 @@ project_name = "Omni Infra Provider Bare Metal"
 github_repo = "siderolabs/omni-infra-provider-bare-metal"
 match_deps = "^github.com/(siderolabs/[a-zA-Z0-9-]+)$"
 
-previous = "v0.12.0"
+previous = "v0.14.1"
 pre_release = false
 
-[notes.boot-media]
-title = "Boot Media Through Omni"
+[notes.embedded-machine-config]
+title = "Embedded Machine Config"
 description = """\
-Previously, the provider pointed at the image factory itself, through the `--image-factory-base-url` and `--image-factory-pxe-base-url` flags.
-This only worked with the public image factory. The factory Omni is configured with was ignored, together with the credentials it needs.
+Machines booting Talos 1.12 or later now get the provider's machine config (the SideroLink join config, the provider CA with `--tls-enabled` and the documents from `--extra-machine-config-path`) as the `embeddedMachineConfiguration` of their schematic, instead of the `talos.config` kernel argument.
+Older Talos versions and the local boot assets mode keep fetching it from the provider using `talos.config`.
 
-The provider now asks Omni for the boot media. This way, a machine boots from the image factory which serves its Talos version, and an image factory that authenticates its downloads works as well.
-
-Both flags are removed.
+The `talos.config.inline` kernel argument added with `--tls-enabled` is removed, since a custom CA could push it past the 2048 byte limit of the kernel command line.
 """

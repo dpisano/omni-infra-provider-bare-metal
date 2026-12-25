@@ -22,10 +22,10 @@ import (
 )
 
 const (
-	// Port67 is the standard DHCP server port, used for broadcast DHCPDISCOVER.
-	Port67 = 67
-	// Port4011 is the PXE proxy DHCP port, used for unicast DHCPREQUEST.
-	Port4011 = 4011
+	// port67 is the standard DHCP server port, used for broadcast DHCPDISCOVER.
+	port67 = 67
+	// port4011 is the PXE proxy DHCP port, used for unicast DHCPREQUEST.
+	port4011 = 4011
 )
 
 // ProxyOptions configures the DHCP proxy.
@@ -75,7 +75,7 @@ func NewProxy(options ProxyOptions, logger *zap.Logger) *Proxy {
 // proxy DHCP flow, and responds with DHCPACK.
 //
 // When disableBroadcastListener is true, only port 4011 is used. This is for deployments
-// where the provider runs on the same host as the DHCP server and cannot bind to port 67.
+// where the proxy runs on the same host as the DHCP server and cannot bind to port 67.
 func (p *Proxy) Run(ctx context.Context) error {
 	iface, err := p.determineInterface(p.options.ProxyIfaceOrIP)
 	if err != nil {
@@ -85,17 +85,17 @@ func (p *Proxy) Run(ctx context.Context) error {
 	eg, ctx := errgroup.WithContext(ctx)
 
 	if !p.options.DisableBroadcastListener {
-		p.logger.Info("starting DHCP proxy broadcast listener on port 67")
+		p.logger.Info("starting DHCP proxy broadcast listener on port 67", zap.String("interface", iface))
 
 		eg.Go(func() error {
-			return p.runServer(ctx, iface, Port67)
+			return p.runServer(ctx, iface, port67)
 		})
 	}
 
-	p.logger.Info("starting DHCP proxy direct listener on port 4011")
+	p.logger.Info("starting DHCP proxy direct listener on port 4011", zap.String("interface", iface))
 
 	eg.Go(func() error {
-		return p.runServer(ctx, iface, Port4011)
+		return p.runServer(ctx, iface, port4011)
 	})
 
 	return eg.Wait()
@@ -191,13 +191,13 @@ func (p *Proxy) handlePacket(port int) func(conn net.PacketConn, peer net.Addr, 
 			return
 		}
 
-		if fwtype == FirmwareRPi && !p.options.ServeRaspberryPi {
+		if fwtype == firmwareRPi && !p.options.ServeRaspberryPi {
 			p.warnNoRPiFirmware(logger, m.ClientHWAddr)
 
 			return
 		}
 
-		resp, err := OfferDHCP(m, p.options.APIAdvertiseAddress, p.options.APIPort, fwtype, port)
+		resp, err := offerDHCP(m, p.options.APIAdvertiseAddress, p.options.APIPort, fwtype, port)
 		if err != nil {
 			logger.Error("failed to construct ProxyDHCP response", zap.Error(err))
 
@@ -238,7 +238,7 @@ func isBootDHCP(pkt *dhcpv4.DHCPv4, port int) error {
 	var expectedType dhcpv4.MessageType
 
 	switch port {
-	case Port4011:
+	case port4011:
 		expectedType = dhcpv4.MessageTypeRequest
 	default:
 		expectedType = dhcpv4.MessageTypeDiscover
@@ -255,33 +255,33 @@ func isBootDHCP(pkt *dhcpv4.DHCPv4, port int) error {
 	return nil
 }
 
-func validateDHCP(m *dhcpv4.DHCPv4) (fwtype Firmware, err error) {
+func validateDHCP(m *dhcpv4.DHCPv4) (fwtype firmware, err error) {
 	arches := m.ClientArch()
 
 	for _, arch := range arches {
 		switch arch { //nolint:exhaustive
 		case iana.INTEL_X86PC:
-			fwtype = FirmwareX86PC
+			fwtype = firmwareX86PC
 		case iana.EFI_IA32, iana.EFI_X86_64, iana.EFI_BC:
-			fwtype = FirmwareX86EFI
+			fwtype = firmwareX86EFI
 		case iana.EFI_ARM64, iana.UBOOT_ARM64:
-			fwtype = FirmwareARMEFI
+			fwtype = firmwareARMEFI
 		case iana.EFI_X86_HTTP, iana.EFI_X86_64_HTTP:
-			fwtype = FirmwareX86HTTP
+			fwtype = firmwareX86HTTP
 		case iana.EFI_ARM64_HTTP, iana.UBOOT_ARM64_HTTP:
-			fwtype = FirmwareARMHTTP
+			fwtype = firmwareARMHTTP
 		}
 	}
 
-	if fwtype == FirmwareUnsupported {
+	if fwtype == firmwareUnsupported {
 		return 0, fmt.Errorf("unsupported client arch: %v", xslices.Map(arches, func(a iana.Arch) string { return a.String() }))
 	}
 
 	// The Raspberry Pi bootloader announces itself as a legacy x86 BIOS client (architecture 0),
 	// so going by the architecture alone would hand an ARM board an x86 bootloader. Identify it by
 	// its MAC address instead, and let it drive its own boot chain from TFTP.
-	if fwtype == FirmwareX86PC && isRaspberryPi(m.ClientHWAddr) {
-		fwtype = FirmwareRPi
+	if fwtype == firmwareX86PC && isRaspberryPi(m.ClientHWAddr) {
+		fwtype = firmwareRPi
 	}
 
 	// Now, identify special sub-breeds of client firmware based on
@@ -294,8 +294,8 @@ func validateDHCP(m *dhcpv4.DHCPv4) (fwtype Firmware, err error) {
 		// that uses iPXE as the PXE "ROM"), special handling is
 		// needed because in this mode the client is using iPXE native
 		// drivers and chainloading to a UNDI stack won't work.
-		if userClasses[0] == "iPXE" && fwtype == FirmwareX86PC {
-			fwtype = FirmwareX86Ipxe
+		if userClasses[0] == "iPXE" && fwtype == firmwareX86PC {
+			fwtype = firmwareX86Ipxe
 		}
 	}
 
@@ -318,18 +318,22 @@ func validateDHCP(m *dhcpv4.DHCPv4) (fwtype Firmware, err error) {
 	return fwtype, nil
 }
 
-// OfferDHCP constructs the DHCP response for a PXE boot request.
+// offerDHCP constructs the DHCP response for a PXE boot request.
 //
 // On port 67, this is a DHCPOFFER in response to DHCPDISCOVER.
 // On port 4011, this is a DHCPACK in response to DHCPREQUEST.
-func OfferDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwtype Firmware, port int) (*dhcpv4.DHCPv4, error) {
+func offerDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwtype firmware, port int) (*dhcpv4.DHCPv4, error) {
 	serverIP := net.ParseIP(apiAdvertiseAddress)
+	if serverIP == nil {
+		return nil, fmt.Errorf("invalid API advertise address %q: not a valid IP", apiAdvertiseAddress)
+	}
+
 	ipPort := net.JoinHostPort(serverIP.String(), strconv.Itoa(apiPort))
 
 	var replyType dhcpv4.MessageType
 
 	switch port {
-	case Port4011:
+	case port4011:
 		replyType = dhcpv4.MessageTypeAck
 	default:
 		replyType = dhcpv4.MessageTypeOffer
@@ -340,6 +344,11 @@ func OfferDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwty
 		dhcpv4.WithServerIP(serverIP),
 		dhcpv4.WithOptionCopied(req, dhcpv4.OptionClientMachineIdentifier),
 		dhcpv4.WithOptionCopied(req, dhcpv4.OptionClassIdentifier),
+		// RFC 2131 (table 3) requires the server identifier (option 54) in every DHCPOFFER and DHCPACK, and the PXE
+		// specification lists it in the proxyDHCP offer as well. EDK2-based UEFI firmware (most vendor PXE stacks and
+		// OVMF) drops an offer without it before its PXE code even looks at it, so the machine never requests the boot
+		// file and fails with PXE-E16.
+		dhcpv4.WithOption(dhcpv4.OptServerIdentifier(serverIP)),
 	}
 
 	// RFC 2131 requires a server identifier in both DHCPOFFER and DHCPACK, and strict PXE firmware
@@ -372,13 +381,13 @@ func OfferDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwty
 	// would be empty. iPXE and HTTP-boot firmwares are not included here since they process DHCP options
 	// correctly.
 	switch fwtype {
-	case FirmwareX86PC:
+	case firmwareX86PC:
 		// This is completely standard PXE: just load a file from TFTP.
 		resp.UpdateOption(dhcpv4.OptTFTPServerName(serverIP.String()))
 		resp.BootFileName = "undionly.kpxe"
 		resp.UpdateOption(dhcpv4.OptBootFileName(resp.BootFileName))
 		resp.UpdateOption(dhcpv4.OptGeneric(dhcpv4.OptionVendorSpecificInformation, bootFileDirectlyPXEOptions()))
-	case FirmwareX86Ipxe:
+	case firmwareX86Ipxe:
 		// Almost standard PXE, but the boot filename needs to be a URL.
 		urlHost := serverIP.String()
 		if serverIP.To4() == nil { // IPv6 host must be bracketed in a URL authority per RFC 3986
@@ -386,25 +395,25 @@ func OfferDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwty
 		}
 
 		resp.UpdateOption(dhcpv4.OptBootFileName(fmt.Sprintf("tftp://%s/undionly.kpxe", urlHost)))
-	case FirmwareX86EFI:
+	case firmwareX86EFI:
 		// This is completely standard PXE: just load a file from TFTP.
 		resp.UpdateOption(dhcpv4.OptTFTPServerName(serverIP.String()))
 		resp.BootFileName = "snp.efi"
 		resp.UpdateOption(dhcpv4.OptBootFileName(resp.BootFileName))
 		resp.UpdateOption(dhcpv4.OptGeneric(dhcpv4.OptionVendorSpecificInformation, bootFileDirectlyPXEOptions()))
-	case FirmwareARMEFI:
+	case firmwareARMEFI:
 		// This is completely standard PXE: just load a file from TFTP.
 		resp.UpdateOption(dhcpv4.OptTFTPServerName(serverIP.String()))
 		resp.BootFileName = "snp-arm64.efi"
 		resp.UpdateOption(dhcpv4.OptBootFileName(resp.BootFileName))
 		resp.UpdateOption(dhcpv4.OptGeneric(dhcpv4.OptionVendorSpecificInformation, bootFileDirectlyPXEOptions()))
-	case FirmwareX86HTTP:
+	case firmwareX86HTTP:
 		// This is completely standard HTTP-boot: just load a file from HTTP.
 		resp.UpdateOption(dhcpv4.OptBootFileName(fmt.Sprintf("http://%s/tftp/amd64/snp.efi", ipPort)))
-	case FirmwareARMHTTP:
+	case firmwareARMHTTP:
 		// This is completely standard HTTP-boot: just load a file from HTTP.
 		resp.UpdateOption(dhcpv4.OptBootFileName(fmt.Sprintf("http://%s/tftp/arm64/snp.efi", ipPort)))
-	case FirmwareRPi:
+	case firmwareRPi:
 		// The Raspberry Pi bootloader derives the file names it fetches itself and ignores the boot
 		// file name, so it only has to be pointed at the TFTP server. It does, however, refuse an
 		// offer whose vendor specific information does not carry the "Raspberry Pi Boot" string.
@@ -415,7 +424,7 @@ func OfferDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwty
 
 		resp.UpdateOption(dhcpv4.OptTFTPServerName(serverIP.String()))
 		resp.UpdateOption(dhcpv4.OptGeneric(dhcpv4.OptionVendorSpecificInformation, pxeOptions))
-	case FirmwareUnsupported:
+	case firmwareUnsupported:
 		fallthrough
 	default:
 		return nil, fmt.Errorf("unsupported firmware type %d", fwtype)
@@ -424,22 +433,22 @@ func OfferDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwty
 	return resp, nil
 }
 
-// Firmware describes a kind of firmware attempting to boot.
+// firmware describes a kind of firmware attempting to boot.
 //
 // This should only be used for selecting the right bootloader,
 // kernel selection should key off the more generic architecture.
-type Firmware int
+type firmware int
 
 // The bootloaders that we know how to handle.
 const (
-	FirmwareUnsupported Firmware = iota // Unsupported
-	FirmwareX86PC                       // "Classic" x86 BIOS with PXE/UNDI support
-	FirmwareX86EFI                      // EFI x86
-	FirmwareARMEFI                      // EFI ARM64
-	FirmwareX86Ipxe                     // "Classic" x86 BIOS running iPXE (no UNDI support)
-	FirmwareX86HTTP                     // HTTP Boot X86
-	FirmwareARMHTTP                     // ARM64 HTTP Boot
-	FirmwareRPi                         // Raspberry Pi on-board bootloader
+	firmwareUnsupported firmware = iota // Unsupported
+	firmwareX86PC                       // "Classic" x86 BIOS with PXE/UNDI support
+	firmwareX86EFI                      // EFI x86
+	firmwareARMEFI                      // EFI ARM64
+	firmwareX86Ipxe                     // "Classic" x86 BIOS running iPXE (no UNDI support)
+	firmwareX86HTTP                     // HTTP Boot X86
+	firmwareARMHTTP                     // ARM64 HTTP Boot
+	firmwareRPi                         // Raspberry Pi on-board bootloader
 )
 
 // raspberryPiOUIs are the MAC address prefixes assigned to Raspberry Pi.

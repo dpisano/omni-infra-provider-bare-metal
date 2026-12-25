@@ -36,10 +36,8 @@ import (
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/bmc"
 	bmcapi "github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/bmc/api"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/bmc/pxe"
-	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/config"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/controllers"
-	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/dhcp"
-	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/imagefactory"
+	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/installationmedia"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/ip"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/ipxe"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/machine"
@@ -48,10 +46,13 @@ import (
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/resources"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/rpi"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/server"
-	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/tftp"
 	tls "github.com/siderolabs/omni-infra-provider-bare-metal/internal/provider/tls"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/util"
 	"github.com/siderolabs/omni-infra-provider-bare-metal/internal/version"
+	"github.com/siderolabs/omni-infra-provider-bare-metal/pkg/config"
+	"github.com/siderolabs/omni-infra-provider-bare-metal/pkg/dhcp"
+	pkgipxe "github.com/siderolabs/omni-infra-provider-bare-metal/pkg/ipxe"
+	"github.com/siderolabs/omni-infra-provider-bare-metal/pkg/tftp"
 )
 
 //go:embed data/icon.svg
@@ -199,15 +200,15 @@ func (p *Provider) Run(ctx context.Context) error {
 
 	agentConnectionEventCh := make(chan controllers.AgentConnectionEvent)
 
-	imageFactoryClient, err := imagefactory.NewClient(omniAPIClient, p.options.AgentModeTalosVersion, p.options.SecureBootEnabled,
-		p.logger.With(zap.String("component", "image_factory_client")))
-	if err != nil {
-		return fmt.Errorf("failed to create image factory client: %w", err)
-	}
-
 	machineConfig, err := machineconfig.Build(ctx, omniState, certs, p.options.ExtraMachineConfigPath)
 	if err != nil {
 		return fmt.Errorf("failed to build machine config: %w", err)
+	}
+
+	installationMediaClient, err := installationmedia.NewClient(omniAPIClient, p.options.AgentModeTalosVersion, p.options.SecureBootEnabled,
+		machineConfig, config.KernelArg(apiAdvertiseAddress, p.options.APIPort), p.logger.With(zap.String("component", "installation_media_client")))
+	if err != nil {
+		return fmt.Errorf("failed to create installation media client: %w", err)
 	}
 
 	pxeBootEventCh := make(chan controllers.PXEBootEvent, pxeBootEventChBuffer)
@@ -218,7 +219,7 @@ func (p *Provider) Run(ctx context.Context) error {
 	}
 
 	ipxeHandler, err := ipxe.NewHandler(
-		imageFactoryClient, machineConfig, omniState, pxeBootEventCh,
+		installationMediaClient, omniState, pxeBootEventCh,
 		ipxe.HandlerOptions{
 			APIAdvertiseAddress: apiAdvertiseAddress,
 			APIPort:             p.options.APIPort,
@@ -235,10 +236,7 @@ func (p *Provider) Run(ctx context.Context) error {
 		return fmt.Errorf("failed to create iPXE handler: %w", err)
 	}
 
-	configHandler, err := config.NewHandler(machineConfig, p.logger.With(zap.String("component", "config_handler")))
-	if err != nil {
-		return fmt.Errorf("failed to create config handler: %w", err)
-	}
+	configHandler := config.NewHandler(machineConfig, p.logger.With(zap.String("component", "config_handler")))
 
 	parsedMachineLabels, err := p.parseLabels()
 	if err != nil {
@@ -262,7 +260,9 @@ func (p *Provider) Run(ctx context.Context) error {
 		assetsDir = p.options.BootAssetsPath
 	}
 
-	srvr := server.New(ctx, p.options.APIListenAddress, p.options.APIPort, p.options.TLS.APIPort, assetsDir, certs, configHandler, ipxeHandler, bootFiles,
+	scriptsHandler := pkgipxe.ScriptsHandler(ipxeHandler.InitScript(), ipxeHandler)
+
+	srvr := server.New(ctx, p.options.APIListenAddress, p.options.APIPort, p.options.TLS.APIPort, assetsDir, certs, configHandler, scriptsHandler, bootFiles,
 		agentClient.TunnelServiceServer(), p.logger.With(zap.String("component", "server")))
 
 	healthCheckController, err := providercontrollers.NewProviderHealthStatusController(meta.ProviderID.String(), providercontrollers.ProviderHealthStatusOptions{})
