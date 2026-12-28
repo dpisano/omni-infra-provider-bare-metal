@@ -78,14 +78,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The Dockerfile cross-compiles: its build stages run on the build platform and only the
-      # resulting binaries are copied into the per-architecture images, so QEMU is not needed to
-      # produce the arm64 image on an amd64 runner.
+      # Only amd64 is published, since that is all this fork's provider hosts run. The provider
+      # still network boots arm64 machines, as their iPXE binaries are embedded in it.
       - name: build and push the provider image
         env:
           REGISTRY: ghcr.io
           USERNAME: ${{ env.IMAGE_USERNAME }}
-          PLATFORM: linux/amd64,linux/arm64
+          PLATFORM: linux/amd64
           PUSH: "true"
         run: |
           make image-provider

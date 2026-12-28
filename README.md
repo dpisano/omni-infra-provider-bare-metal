@@ -85,15 +85,13 @@ This makes the arm64 agent mode initramfs roughly a quarter smaller.
 UEFI x86 machines are served iPXE's `snp.efi`, which can attach to every network interface the firmware exposes.
 If a machine hangs at `iPXE initialising devices...`, try `snponly.efi`, which attaches only to the interface it was booted from.
 
-1. Build it as described in [`hack/ipxe`](hack/ipxe).
-2. Point `--ipxe-snponly-path` at the result.
-3. List the MAC address of the interface the machine boots from in `--ipxe-snponly-macs`.
+The provider image includes it, so list the MAC address of the interface the machine boots from in `--ipxe-snponly-macs`.
 
 Only the listed machines are served `snponly.efi`, and every other machine boots as before.
 
 ## Container images
 
-Images are published to `ghcr.io/<repository owner>/omni-infra-provider-bare-metal`, built by the same `make image-provider` target used locally, for `linux/amd64` and `linux/arm64`.
+Images are published to `ghcr.io/<repository owner>/omni-infra-provider-bare-metal`, built by the same `make image-provider` target used locally, for `linux/amd64` only.
 Every commit to `main` publishes one, tagged with `git describe` output such as `v0.12.0-7-g63cc659`.
 A pull request builds the image without pushing it, only as a check that it still builds, after its unit tests pass.
 

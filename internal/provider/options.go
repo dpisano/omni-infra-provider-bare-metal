@@ -59,6 +59,7 @@ func DefaultOptions() Options {
 		Description:        "Bare metal infrastructure provider",
 		BootFromDiskMethod: string(ipxe.BootIPXEExit),
 		BootAssetsPath:     "/assets",
+		IPXESNPOnlyPath:    "/snponly.efi",
 		IPMIPXEBootMode:    string(pxe.BootModeUEFI),
 		APIPort:            50042,
 		MinRebootInterval:  15 * time.Minute,
