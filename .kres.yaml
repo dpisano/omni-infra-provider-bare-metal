@@ -42,6 +42,7 @@ spec:
   docker:
     enabled: true
     stages:
+      # DEBUG is temporary, to find where the UM780 XTX hangs at "initialising devices".
       # builds the snponly.efi served to the machines listed in --ipxe-snponly-macs.
       # PKGS_REF is the siderolabs/pkgs commit of the iPXE image pinned above, and IPXE_REF and IPXE_SHA256 are the
       # values in that commit's Pkgfile, so update them together with it.
@@ -67,6 +68,7 @@ spec:
           - script:
               command: >-
                 make -C /ipxe/src -j"$(nproc)" CROSS_COMPILE=x86_64-linux-gnu- ARCH=x86_64 bin-x86_64-efi/snponly.efi
+                DEBUG=init:3,efi_init:3,efi_driver:3,snponly:3,snpnet:3,nii:3
                 EMBED=/pkgs/ipxe/files/ipxe.script VERSION="1.21.1+git+$(echo "${IPXE_REF}" | cut -c1-7)+sidero"
                 GITVERSION="${IPXE_REF}" && cp /ipxe/src/bin-x86_64-efi/snponly.efi /snponly.efi
 ---
