@@ -150,6 +150,12 @@ func init() {
 			"It must contain at least config.txt, start4.elf and fixup4.dat, plus the kernel config.txt names. "+
 			"The files are not shipped with the provider, as the GPU firmware is proprietary and not under this project's license. "+
 			"Leave empty to not serve them, in which case Raspberry Pi machines cannot network boot.")
+	rootCmd.Flags().StringVar(&providerOptions.IPXESNPOnlyPath, "ipxe-snponly-path", providerOptions.IPXESNPOnlyPath,
+		"Path to an amd64 iPXE snponly.efi built with the script placeholder, see hack/ipxe. "+
+			"It is served only to the machines listed in --ipxe-snponly-macs.")
+	rootCmd.Flags().StringSliceVar(&providerOptions.IPXESNPOnlyMACs, "ipxe-snponly-macs", providerOptions.IPXESNPOnlyMACs,
+		"Comma separated MAC addresses of the UEFI x86 machines to serve snponly.efi instead of snp.efi, for firmware which hangs in the latter. "+
+			"Every other machine is unaffected.")
 	rootCmd.Flags().BoolVar(&providerOptions.AlwaysNetboot, "always-netboot", providerOptions.AlwaysNetboot,
 		"Keep serving Talos over the network to an installed machine instead of handing it off to boot from its disk. "+
 			"This is for machines whose firmware cannot boot the installed system, such as a Raspberry Pi. "+

@@ -68,6 +68,7 @@ type HandlerOptions struct {
 	APIAdvertiseAddress string
 	BootFromDiskMethod  string
 	BootAssetsPath      string
+	SNPOnlyPath         string
 	TLS                 tls.Options
 	APIPort             int
 	Boot                machine.BootOptions
@@ -408,6 +409,12 @@ func NewHandler(installationMediaClient InstallationMediaClient, r controller.Re
 		return nil, err
 	}
 
+	if options.SNPOnlyPath != "" {
+		if files["snponly.efi"], err = patchSNPOnly(options.SNPOnlyPath, initScript, customCAPEM, logger); err != nil {
+			return nil, err
+		}
+	}
+
 	logger.Info("successfully patched iPXE binaries")
 
 	var providerAddress string
@@ -458,4 +465,19 @@ func (handler *Handler) InitScript() []byte {
 // they are served under.
 func (handler *Handler) PatchedFiles() map[string][]byte {
 	return handler.files
+}
+
+// patchSNPOnly reads the operator's snponly.efi and patches it like the embedded binaries.
+func patchSNPOnly(path string, initScript, customCAPEM []byte, logger *zap.Logger) ([]byte, error) {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read snponly.efi: %w", err)
+	}
+
+	patched, err := pkgipxe.PatchBinary(contents, initScript, customCAPEM, logger)
+	if err != nil {
+		return nil, fmt.Errorf("failed to patch %q, see hack/ipxe for how to build it: %w", path, err)
+	}
+
+	return patched, nil
 }

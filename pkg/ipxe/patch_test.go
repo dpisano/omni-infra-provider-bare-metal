@@ -92,3 +92,17 @@ func TestPatchBytes(t *testing.T) {
 		assert.ErrorContains(t, err, "larger than placeholder space")
 	})
 }
+
+func TestPatchBinary(t *testing.T) {
+	t.Parallel()
+
+	contents := []byte("before # *PLACEHOLDER START* padding # *PLACEHOLDER END* after")
+
+	patched, err := ipxe.PatchBinary(contents, []byte("#!ipxe"), nil, zaptest.NewLogger(t))
+	require.NoError(t, err)
+	assert.Len(t, patched, len(contents))
+	assert.Contains(t, string(patched), "before #!ipxe")
+
+	_, err = ipxe.PatchBinary([]byte("no placeholder"), []byte("#!ipxe"), nil, zaptest.NewLogger(t))
+	require.Error(t, err)
+}

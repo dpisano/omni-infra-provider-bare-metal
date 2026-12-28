@@ -5,6 +5,7 @@
 package dhcp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -32,7 +33,12 @@ const (
 type ProxyOptions struct {
 	APIAdvertiseAddress string
 	ProxyIfaceOrIP      string
-	APIPort             int
+
+	// SNPOnlyMACs are the UEFI x86 machines offered snponly.efi over TFTP instead of snp.efi.
+	// The TFTP server must serve snponly.efi when this is not empty.
+	SNPOnlyMACs []net.HardwareAddr
+
+	APIPort int
 
 	// DisableBroadcastListener leaves port 67 alone and listens only on port 4011, for a provider
 	// running on the same host as the DHCP server.
@@ -195,6 +201,12 @@ func (p *Proxy) handlePacket(port int) func(conn net.PacketConn, peer net.Addr, 
 			p.warnNoRPiFirmware(logger, m.ClientHWAddr)
 
 			return
+		}
+
+		if fwtype == firmwareX86EFI && slices.ContainsFunc(p.options.SNPOnlyMACs, func(mac net.HardwareAddr) bool {
+			return bytes.Equal(mac, m.ClientHWAddr)
+		}) {
+			fwtype = firmwareX86EFISNPOnly
 		}
 
 		resp, err := offerDHCP(m, p.options.APIAdvertiseAddress, p.options.APIPort, fwtype, port)
@@ -395,10 +407,15 @@ func offerDHCP(req *dhcpv4.DHCPv4, apiAdvertiseAddress string, apiPort int, fwty
 		}
 
 		resp.UpdateOption(dhcpv4.OptBootFileName(fmt.Sprintf("tftp://%s/undionly.kpxe", urlHost)))
-	case firmwareX86EFI:
+	case firmwareX86EFI, firmwareX86EFISNPOnly:
 		// This is completely standard PXE: just load a file from TFTP.
 		resp.UpdateOption(dhcpv4.OptTFTPServerName(serverIP.String()))
+
 		resp.BootFileName = "snp.efi"
+		if fwtype == firmwareX86EFISNPOnly {
+			resp.BootFileName = "snponly.efi"
+		}
+
 		resp.UpdateOption(dhcpv4.OptBootFileName(resp.BootFileName))
 		resp.UpdateOption(dhcpv4.OptGeneric(dhcpv4.OptionVendorSpecificInformation, bootFileDirectlyPXEOptions()))
 	case firmwareARMEFI:
@@ -441,14 +458,15 @@ type firmware int
 
 // The bootloaders that we know how to handle.
 const (
-	firmwareUnsupported firmware = iota // Unsupported
-	firmwareX86PC                       // "Classic" x86 BIOS with PXE/UNDI support
-	firmwareX86EFI                      // EFI x86
-	firmwareARMEFI                      // EFI ARM64
-	firmwareX86Ipxe                     // "Classic" x86 BIOS running iPXE (no UNDI support)
-	firmwareX86HTTP                     // HTTP Boot X86
-	firmwareARMHTTP                     // ARM64 HTTP Boot
-	firmwareRPi                         // Raspberry Pi on-board bootloader
+	firmwareUnsupported   firmware = iota // Unsupported
+	firmwareX86PC                         // "Classic" x86 BIOS with PXE/UNDI support
+	firmwareX86EFI                        // EFI x86
+	firmwareARMEFI                        // EFI ARM64
+	firmwareX86Ipxe                       // "Classic" x86 BIOS running iPXE (no UNDI support)
+	firmwareX86HTTP                       // HTTP Boot X86
+	firmwareARMHTTP                       // ARM64 HTTP Boot
+	firmwareRPi                           // Raspberry Pi on-board bootloader
+	firmwareX86EFISNPOnly                 // EFI x86, listed in SNPOnlyMACs
 )
 
 // raspberryPiOUIs are the MAC address prefixes assigned to Raspberry Pi.

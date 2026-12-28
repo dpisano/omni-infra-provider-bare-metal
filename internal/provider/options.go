@@ -29,8 +29,10 @@ type Options struct {
 	ExtraMachineConfigPath string
 	BootAssetsPath         string
 	RPiFirmwarePath        string
+	IPXESNPOnlyPath        string
 
-	MachineLabels []string
+	MachineLabels   []string
+	IPXESNPOnlyMACs []string
 
 	TLS               tls.Options
 	AgentClient       agent.ClientOptions

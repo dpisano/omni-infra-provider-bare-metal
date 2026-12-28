@@ -80,6 +80,17 @@ A Pi booting over a USB network adapter is therefore not detected as one.
 Agent mode images for arm64 are built without the x86 hardware firmware extensions the amd64 images carry, none of which a Pi can use.
 This makes the arm64 agent mode initramfs roughly a quarter smaller.
 
+## Machines that hang in iPXE
+
+UEFI x86 machines are served iPXE's `snp.efi`, which can attach to every network interface the firmware exposes.
+If a machine hangs at `iPXE initialising devices...`, try `snponly.efi`, which attaches only to the interface it was booted from.
+
+1. Build it as described in [`hack/ipxe`](hack/ipxe).
+2. Point `--ipxe-snponly-path` at the result.
+3. List the MAC address of the interface the machine boots from in `--ipxe-snponly-macs`.
+
+Only the listed machines are served `snponly.efi`, and every other machine boots as before.
+
 ## Container images
 
 Images are published to `ghcr.io/<repository owner>/omni-infra-provider-bare-metal`, built by the same `make image-provider` target used locally, for `linux/amd64` and `linux/arm64`.
