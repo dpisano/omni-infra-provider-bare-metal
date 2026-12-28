@@ -185,9 +185,9 @@ Only the three plain-TFTP firmware types get this: the iPXE and HTTP boot ones r
 
 `dhcpv4.Options.ToBytes` deliberately omits the End option, so any sub-option space built with it has to be terminated by hand.
 
-`--ipxe-snponly-path` and `--ipxe-snponly-macs` serve an operator-built amd64 `snponly.efi` to the listed UEFI x86 machines only, and every other machine keeps `snp.efi`.
-The two flags are required together, and the binary must carry the script placeholder, or the provider refuses to start.
-`hack/ipxe` builds it, and its pinned `siderolabs/pkgs` commit and iPXE revision should follow the iPXE image pinned in `.kres.yaml`.
+`--ipxe-snponly-macs` serves an amd64 `snponly.efi` to the listed UEFI x86 machines only, and every other machine keeps `snp.efi`.
+The provider image ships it at `/snponly.efi`, the default of `--ipxe-snponly-path`, built by the `snponly` custom step in `.kres.yaml`.
+That step's `siderolabs/pkgs` commit and iPXE revision should follow the iPXE image pinned in `.kres.yaml`.
 
 ## Machines without a BMC
 
@@ -294,8 +294,8 @@ Forking on GitHub copies no tags, so this fork had none, `git describe` fell bac
 `upstream-release.yaml` is what puts a version tag on the fork, so the describe output becomes a version once it has run for the first time.
 
 `pull-request.yaml` is the check side and publishes nothing.
-It runs `make unit-tests`, and only if those pass does it build the image, for both architectures and with `PUSH=false`, so the image is proven to still build and then thrown away.
-The build waits on the tests because building both architectures is by far the slower half, and there is no point spending it on a change whose tests already fail.
+It runs `make unit-tests`, and only if those pass does it build the image, for amd64 and with `PUSH=false`, so the image is proven to still build and then thrown away.
+The build waits on the tests because building the image is by far the slower half, and there is no point spending it on a change whose tests already fail.
 
 `upstream-sync.yaml` merges upstream into this fork weekly and opens a pull request, never merging anything itself.
 It skips while an earlier sync pull request is still open, so syncs do not stack.
@@ -326,7 +326,7 @@ Every commit to `main` publishes an image, so without it the registry grows with
 It keeps every release, the ten most recent builds, and deletes the rest.
 
 Pruning these images is not the usual "delete whatever is untagged", and doing that would corrupt the registry rather than tidy it.
-The images are multi-architecture, so a tagged image is an OCI index that holds no layers itself and only references the per-architecture manifests, and those referenced manifests appear in the package version list as untagged versions.
+Releases built before the fork went amd64-only are multi-architecture, so such a tagged image is an OCI index that holds no layers itself and only references the per-architecture manifests, and those referenced manifests appear in the package version list as untagged versions.
 Deleting untagged versions on sight therefore destroys the architectures out from under every tag it leaves alone, and the tag still resolves while the pull fails.
 So the script reads the index of everything it keeps and keeps what that index references too.
 It fails closed in both directions: it refuses to run when nothing would be kept, which is what an unexpected API response looks like, and it aborts without deleting anything when an index it needs cannot be read.

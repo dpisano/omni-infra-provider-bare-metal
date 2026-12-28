@@ -133,7 +133,7 @@ func (p *Provider) Run(ctx context.Context) error {
 		return err
 	}
 
-	snpOnlyMACs, err := parseSNPOnlyOptions(p.options.IPXESNPOnlyPath, p.options.IPXESNPOnlyMACs)
+	snpOnlyMACs, err := parseMACs(p.options.IPXESNPOnlyMACs)
 	if err != nil {
 		return err
 	}
@@ -224,6 +224,13 @@ func (p *Provider) Run(ctx context.Context) error {
 		AlwaysNetboot: p.options.AlwaysNetboot,
 	}
 
+	// The file is only read when some machine is to be served it, so that a provider run outside its image does not need it.
+	var snpOnlyPath string
+
+	if len(snpOnlyMACs) > 0 {
+		snpOnlyPath = p.options.IPXESNPOnlyPath
+	}
+
 	ipxeHandler, err := ipxe.NewHandler(
 		installationMediaClient, omniState, pxeBootEventCh,
 		ipxe.HandlerOptions{
@@ -232,7 +239,7 @@ func (p *Provider) Run(ctx context.Context) error {
 			TLS:                 p.options.TLS,
 			UseLocalBootAssets:  p.options.UseLocalBootAssets,
 			BootAssetsPath:      p.options.BootAssetsPath,
-			SNPOnlyPath:         p.options.IPXESNPOnlyPath,
+			SNPOnlyPath:         snpOnlyPath,
 			AgentTestMode:       p.options.AgentTestMode,
 			BootFromDiskMethod:  p.options.BootFromDiskMethod,
 			Boot:                bootOptions,
@@ -544,12 +551,8 @@ func (p *Provider) bootFiles(ipxeFiles map[string][]byte) (map[string][]byte, er
 	return files, nil
 }
 
-// parseSNPOnlyOptions parses the machines to serve snponly.efi to, which only makes sense together with the file itself.
-func parseSNPOnlyOptions(path string, macs []string) ([]net.HardwareAddr, error) {
-	if (path == "") != (len(macs) == 0) {
-		return nil, fmt.Errorf("--ipxe-snponly-path and --ipxe-snponly-macs must be set together")
-	}
-
+// parseMACs parses the MAC addresses of the machines to serve snponly.efi to.
+func parseMACs(macs []string) ([]net.HardwareAddr, error) {
 	parsed := make([]net.HardwareAddr, 0, len(macs))
 
 	for _, mac := range macs {

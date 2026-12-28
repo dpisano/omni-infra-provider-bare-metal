@@ -33,6 +33,42 @@ spec:
   steps:
     - name: run-integration-test
       toplevel: true
+    - name: snponly
+      toplevel: true
+---
+kind: custom.Step
+name: snponly
+spec:
+  docker:
+    enabled: true
+    stages:
+      # builds the snponly.efi served to the machines listed in --ipxe-snponly-macs.
+      # PKGS_REF is the siderolabs/pkgs commit of the iPXE image pinned above, and IPXE_REF and IPXE_SHA256 are the
+      # values in that commit's Pkgfile, so update them together with it.
+      - name: snponly
+        from: --platform=${BUILDPLATFORM} debian:trixie
+        steps:
+          - arg: PKGS_REF=9e21a45
+          - arg: IPXE_REF=91b90344b594198c4f0f4ee49cbbb6713503fb53
+          - arg: IPXE_SHA256=172b764390c253335b452d6f7dbb18e4b5f653497027d7bf28995e099027bd47
+          - script:
+              command: >-
+                apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+                binutils-dev binutils-x86-64-linux-gnu ca-certificates curl gcc gcc-x86-64-linux-gnu git
+                libc6-dev libiberty-dev liblzma-dev make patch perl zlib1g-dev
+          - script:
+              command: git clone https://github.com/siderolabs/pkgs /pkgs && git -C /pkgs checkout "${PKGS_REF}"
+          - script:
+              command: >-
+                curl -fsSL -o /tmp/ipxe.tar.gz "https://github.com/ipxe/ipxe/archive/${IPXE_REF}.tar.gz"
+                && echo "${IPXE_SHA256}  /tmp/ipxe.tar.gz" | sha256sum -c
+                && mkdir /ipxe && tar -xzf /tmp/ipxe.tar.gz -C /ipxe --strip-components=1
+                && patch -d /ipxe -p1 < /pkgs/ipxe/patches/https.patch
+          - script:
+              command: >-
+                make -C /ipxe/src -j"$(nproc)" CROSS_COMPILE=x86_64-linux-gnu- ARCH=x86_64 bin-x86_64-efi/snponly.efi
+                EMBED=/pkgs/ipxe/files/ipxe.script VERSION="1.21.1+git+$(echo "${IPXE_REF}" | cut -c1-7)+sidero"
+                GITVERSION="${IPXE_REF}" && cp /ipxe/src/bin-x86_64-efi/snponly.efi /snponly.efi
 ---
 kind: common.Image
 name: image-provider
@@ -40,7 +76,7 @@ spec:
   imageName: omni-infra-provider-bare-metal
   pushLatest: false
   extraEnvironment:
-    PLATFORM: linux/amd64,linux/arm64
+    PLATFORM: linux/amd64
   copyFrom:
     -
       stage: ghcr.io/siderolabs/talos-metal-agent-boot-assets:v1.14.1-agent-v0.1.7 # to be used with --use-local-boot-assets for local development
@@ -48,6 +84,11 @@ spec:
       source: /
       destination: /assets
       name: assets
+    -
+      stage: snponly
+      source: /snponly.efi
+      destination: /snponly.efi
+      name: snponly-file
 ---
 kind: golang.Build
 spec:
