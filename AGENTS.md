@@ -185,6 +185,10 @@ Only the three plain-TFTP firmware types get this: the iPXE and HTTP boot ones r
 
 `dhcpv4.Options.ToBytes` deliberately omits the End option, so any sub-option space built with it has to be terminated by hand.
 
+`--ipxe-snponly-path` and `--ipxe-snponly-macs` serve an operator-built amd64 `snponly.efi` to the listed UEFI x86 machines only, and every other machine keeps `snp.efi`.
+The two flags are required together, and the binary must carry the script placeholder, or the provider refuses to start.
+`hack/ipxe` builds it, and its pinned `siderolabs/pkgs` commit and iPXE revision should follow the iPXE image pinned in `.kres.yaml`.
+
 ## Machines without a BMC
 
 Some machines have no IPMI and no Redfish at all, so there is nothing to talk to out of band.

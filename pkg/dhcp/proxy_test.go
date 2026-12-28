@@ -447,3 +447,45 @@ func TestOfferDHCPRaspberryPi(t *testing.T) {
 		assert.Contains(t, err.Error(), "non-IPv4")
 	})
 }
+
+func TestSNPOnlyMACs(t *testing.T) {
+	t.Parallel()
+
+	listed := net.HardwareAddr{0x58, 0x47, 0xca, 0x74, 0x54, 0xf8}
+	unlisted := net.HardwareAddr{0x58, 0x47, 0xca, 0x74, 0x54, 0xf9}
+
+	proxy := dhcp.NewProxy(dhcp.ProxyOptions{
+		APIAdvertiseAddress: "192.168.1.1",
+		APIPort:             50042,
+		SNPOnlyMACs:         []net.HardwareAddr{listed},
+	}, zaptest.NewLogger(t))
+
+	for _, test := range []struct {
+		name string
+		want string
+		mac  net.HardwareAddr
+		arch iana.Arch
+	}{
+		{name: "listed x86 UEFI", mac: listed, arch: iana.EFI_X86_64, want: "snponly.efi"},
+		{name: "unlisted x86 UEFI", mac: unlisted, arch: iana.EFI_X86_64, want: "snp.efi"},
+		{name: "listed x86 BIOS", mac: listed, arch: iana.INTEL_X86PC, want: "undionly.kpxe"},
+		{name: "listed arm64", mac: listed, arch: iana.EFI_ARM64, want: "snp-arm64.efi"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			packet := newPXEPacket(t, dhcpv4.MessageTypeDiscover)
+			packet.ClientHWAddr = test.mac
+			packet.UpdateOption(dhcpv4.OptClientArch(test.arch))
+
+			conn := &capturingConn{}
+			proxy.HandlePacket(dhcp.Port67)(conn, &net.UDPAddr{}, packet)
+
+			require.Len(t, conn.written, 1)
+
+			response, err := dhcpv4.FromBytes(conn.written[0])
+			require.NoError(t, err)
+			assert.Equal(t, test.want, response.BootFileNameOption())
+		})
+	}
+}

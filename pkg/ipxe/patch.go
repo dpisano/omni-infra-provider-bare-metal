@@ -172,6 +172,21 @@ func PatchBinaries(binaries fs.FS, initScript, customCAPEM []byte, logger *zap.L
 	return files, nil
 }
 
+// PatchBinary patches a single iPXE EFI binary in the same way as PatchBinaries, for one which is
+// served in addition to those.
+func PatchBinary(contents, initScript, customCAPEM []byte, logger *zap.Logger) ([]byte, error) {
+	var customCAHash []byte
+
+	if len(customCAPEM) > 0 {
+		var err error
+		if customCAHash, err = getCAHash(customCAPEM); err != nil {
+			return nil, fmt.Errorf("failed to get custom CA hash: %w", err)
+		}
+	}
+
+	return patchBytes(contents, initScript, customCAHash, logger)
+}
+
 var (
 	placeholderStart = []byte("# *PLACEHOLDER START*")
 	placeholderEnd   = []byte("# *PLACEHOLDER END*")
