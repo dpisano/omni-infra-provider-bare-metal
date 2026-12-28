@@ -83,7 +83,8 @@ This makes the arm64 agent mode initramfs roughly a quarter smaller.
 ## Machines that hang in iPXE
 
 UEFI x86 machines are served iPXE's `snp.efi`, which can attach to every network interface the firmware exposes.
-If a machine hangs at `iPXE initialising devices...`, try `snponly.efi`, which attaches only to the interface it was booted from.
+If a machine hangs at `iPXE initialising devices...`, try the alternative binary, which is served under the name `snponly.efi`.
+It is iPXE's `mnp.efi`, which uses the firmware's network service as it is, without disconnecting any firmware driver.
 
 The provider image includes it, so list the MAC address of the interface the machine boots from in `--ipxe-snponly-macs`.
 
