@@ -185,7 +185,8 @@ Only the three plain-TFTP firmware types get this: the iPXE and HTTP boot ones r
 
 `dhcpv4.Options.ToBytes` deliberately omits the End option, so any sub-option space built with it has to be terminated by hand.
 
-`--ipxe-snponly-macs` serves an amd64 `snponly.efi` to the listed UEFI x86 machines only, and every other machine keeps `snp.efi`.
+`--ipxe-snponly-macs` serves an alternative amd64 binary, named `snponly.efi` but built as iPXE's `mnp.efi`, to the listed UEFI x86 machines only, and every other machine keeps `snp.efi`.
+It exists for firmware which hangs when iPXE disconnects its network drivers, which `mnp.efi` never does.
 The provider image ships it at `/snponly.efi`, the default of `--ipxe-snponly-path`, built by the `snponly` custom step in `.kres.yaml`.
 That step's `siderolabs/pkgs` commit and iPXE revision should follow the iPXE image pinned in `.kres.yaml`.
 
